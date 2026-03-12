@@ -197,9 +197,23 @@ function parseArgs(): string[] {
     process.exit(1);
   }
 
-  if (!process.env.GEMINI_API_KEY) {
+  const provider = (process.env.AI_PROVIDER as string) || 'ollama';
+
+  if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
     console.error('Error: GEMINI_API_KEY not found in environment');
-    console.error('Create a .env file with: GEMINI_API_KEY=your_key_here');
+    console.error('Create a .env file with:');
+    console.error('  AI_PROVIDER=gemini');
+    console.error('  GEMINI_API_KEY=your_key_here');
+    console.error('\nOr use a local provider: AI_PROVIDER=ollama');
+    process.exit(1);
+  }
+
+  if (provider === 'anthropic' && !process.env.ANTHROPIC_API_KEY) {
+    console.error('Error: ANTHROPIC_API_KEY not found in environment');
+    console.error('Create a .env file with:');
+    console.error('  AI_PROVIDER=anthropic');
+    console.error('  ANTHROPIC_API_KEY=your_key_here');
+    console.error('\nOr use a local provider: AI_PROVIDER=ollama');
     process.exit(1);
   }
 

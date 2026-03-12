@@ -22,9 +22,9 @@ export class AIProvider {
       this.geminiClient = new GoogleGenerativeAI(apiKey);
     } else if (provider === 'anthropic') {
       if (!apiKey) {
-        throw new Error('Anthropic API key is required when using Anthropic provider');
+         throw new Error('Anthropic API key is required when using Anthropic provider');
       }
-      console.log(`Anthropic API Key (first 20 chars): ${apiKey.substring(0, 20)}...`);
+      console.log(`Anthropic provider initialized (model: ${anthropicModel || 'claude-3-haiku-20240307'})`);
       this.anthropicClient = new Anthropic({ apiKey });
     } else {
       this.ollamaClient = new Ollama({ host: ollamaBaseUrl || 'http://localhost:11434' });
@@ -142,9 +142,9 @@ export class AIProvider {
 BROKEN SELECTOR: "${selector}"
 
 HTML:
-${this.truncateDOM(currentDOM)}
+${this.sanitizeDOM(currentDOM)}
 
-${historicalDOM ? `Previous HTML:\n${this.truncateDOM(historicalDOM)}\n\n` : ''}
+${historicalDOM ? `Previous HTML:\n${this.sanitizeDOM(historicalDOM)}\n\n` : ''}
 INSTRUCTIONS:
 1. Find the element that matches the broken selector's intent
 2. Use ONLY attributes that exist in the HTML above
@@ -164,9 +164,33 @@ Response: #login-button
 Return only the selector:`;
   }
 
-  private truncateDOM(dom: string): string {
-    const bodyMatch = dom.match(/<body[^>]*>(.*?)<\/body>/s);
-    const content = bodyMatch ? bodyMatch[1] : dom;
-    return content.length > 8000 ? content.substring(0, 8000) + '...' : content;
+  private sanitizeDOM(dom: string): string {
+    // Extract body content
+    const bodyMatch = dom.match(/<body[^>]*>([\s\S]*?)<\/body>/s);
+    let content = bodyMatch ? bodyMatch[1] : dom;
+
+    // Remove elements that provide no value for selector matching
+    content = content.replace(/<script[\s\S]*?<\/script>/gi, '');
+    content = content.replace(/<style[\s\S]*?<\/style>/gi, '');
+    content = content.replace(/<noscript[\s\S]*?<\/noscript>/gi, '');
+    content = content.replace(/<svg[\s\S]*?<\/svg>/gi, '');
+
+    // Remove HTML comments
+    content = content.replace(/<!--[\s\S]*?-->/g, '');
+
+    // Remove inline data URIs (base64 images, etc.)
+    content = content.replace(/data:[^"'\s]+/g, 'data:...');
+
+    // Collapse excessive whitespace (preserve single spaces and newlines)
+    content = content.replace(/\n\s*\n/g, '\n');
+    content = content.replace(/\s{2,}/g, ' ');
+
+    content = content.trim();
+
+    // Truncate to limit (reduced from 8000 since content is now cleaner)
+    const MAX_DOM_LENGTH = 6000;
+    return content.length > MAX_DOM_LENGTH
+      ? content.substring(0, MAX_DOM_LENGTH) + '\n<!-- truncated -->'
+      : content;
   }
 }
