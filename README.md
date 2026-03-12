@@ -182,9 +182,11 @@ test('login test', async ({ page }) => {
 
 ---
 
-### Method 4: PlaywrightHealer Wrapper (OOP Style) • Auto-continues
+### Method 4: PlaywrightHealer Wrapper (Deprecated) • Auto-continues
 
-Object-oriented API with built-in healing:
+> **⚠️ Deprecated:** Use **Method 2** (`setupAutoHealing`) instead. This API will be removed in v2.0.0.
+
+Object-oriented API with built-in healing (deprecated, use Method 2 for new code):
 
 ```typescript
 import { test, expect } from '@playwright/test';

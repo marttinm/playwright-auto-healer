@@ -1,3 +1,4 @@
+/** @deprecated Use setupAutoHealing or AutoHealer instead */
 export { PlaywrightHealer, withAutoHealing } from './playwright-wrapper';
 export { AutoHealer } from './healer';
 export { setupAutoHealing, getHealingResults } from './setup';

@@ -4,6 +4,10 @@ type PlaywrightLocator = any;
 import { AutoHealer } from './healer';
 import { HealerConfig } from './types';
 
+/**
+ * @deprecated Use `setupAutoHealing(page)` for automatic healing or `AutoHealer` for manual healing.
+ * This class will be removed in v2.0.0.
+ */
 export class PlaywrightHealer {
   private page: PlaywrightPage;
   private healer: AutoHealer;
@@ -106,7 +110,13 @@ export class PlaywrightHealer {
   }
 }
 
-// Convenience function for easy integration
+/**
+ * @deprecated Use `setupAutoHealing(page)` for automatic healing or `AutoHealer` for manual healing.
+ * This function will be removed in v2.0.0.
+ * 
+ * Convenience function for easy integration. Wraps a page with auto-healing capabilities.
+ */
 export function withAutoHealing(page: PlaywrightPage, config: HealerConfig): PlaywrightHealer {
+  console.warn('[playwright-auto-healer] withAutoHealing() is deprecated. Use setupAutoHealing(page) instead.');
   return new PlaywrightHealer(page, config);
 }
