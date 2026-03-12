@@ -16,6 +16,30 @@ interface HealingResult {
 
 const globalHealingCache = new Map<string, { newSelector: string; success: boolean }>();
 
+// Methods that perform actions on elements and should be healed on failure.
+// This list covers the Playwright Locator action methods that interact with elements.
+const HEALABLE_ACTIONS = new Set([
+  'click',
+  'dblclick',
+  'check',
+  'uncheck',
+  'fill',
+  'clear',
+  'type',
+  'press',
+  'hover',
+  'tap',
+  'selectOption',
+  'setInputFiles',
+  'setChecked',
+  'scrollIntoViewIfNeeded',
+  'dragTo',
+  'pressSequentially',
+]);
+
+// Default timeout for the initial action attempt (before healing kicks in).
+const INITIAL_TIMEOUT_MS = 5000;
+
 function getCallerInfo(): { file: string; line: number } {
   const stack = new Error().stack;
   if (!stack) return { file: 'unknown', line: 0 };
@@ -86,112 +110,117 @@ function saveHealingResult(result: HealingResult): void {
   writeFileSync(filePath, JSON.stringify(results, null, 2));
 }
 
+/**
+ * Injects a default timeout into the options argument of a Playwright action,
+ * but only if the user did not already specify one.
+ *
+ * Playwright action methods generally accept an optional options object as the
+ * last argument. This function finds or creates that object and sets `timeout`
+ * only if it's not already present.
+ */
+function injectDefaultTimeout(args: any[], defaultTimeout: number): any[] {
+  const copy = [...args];
+
+  // If the last arg is a plain object, inject timeout if missing
+  const last = copy[copy.length - 1];
+  if (last && typeof last === 'object' && !Array.isArray(last) && !(last instanceof Buffer)) {
+    if (last.timeout === undefined) {
+      copy[copy.length - 1] = { ...last, timeout: defaultTimeout };
+    }
+    return copy;
+  }
+
+  // If no options object exists, append one (safe for most Playwright actions)
+  // But only do this for methods that accept an options-only signature.
+  // Playwright methods generally tolerate an extra options arg at the end.
+  copy.push({ timeout: defaultTimeout });
+  return copy;
+}
+
 export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void {
   const healer = new AutoHealer(config);
   const originalLocator = page.locator.bind(page);
 
-  page.locator = function(selector: string, options?: any) {
+  page.locator = function (selector: string, options?: any) {
     const locator = originalLocator(selector, options);
-    const originalClick = locator.click?.bind(locator);
-    const originalFill = locator.fill?.bind(locator);
-    
-    const healAndRetry = async (error: any, result: any, actionFn: () => Promise<any>) => {
-      if (result.success && result.newSelector) {
-        console.log(`Healed: "${selector}" -> "${result.newSelector}"`);
-        
-        globalHealingCache.set(selector, { newSelector: result.newSelector, success: true });
-        
-        const selectorType = detectSelectorType(result.newSelector);
-        const { file, line } = getCallerInfo();
-        
-        saveHealingResult({
-          file,
-          line,
-          originalSelector: selector,
-          newSelector: result.newSelector,
-          selectorType: selectorType,
-          status: 'healed',
-          timestamp: new Date().toISOString()
-        });
-        
-        try {
-          return await actionFn();
-        } catch (healedError) {
-          console.log(`Healed selector also failed: "${result.newSelector}"`);
-          const selectorType = detectSelectorType(result.newSelector);
-          
-          saveHealingResult({
-            file,
-            line,
-            originalSelector: selector,
-            newSelector: result.newSelector,
-            selectorType: selectorType,
-            status: 'failed',
-            timestamp: new Date().toISOString()
-          });
-        }
-      } else {
-        console.log(`Healing failed: ${result.error || 'No suggestion'}`);
-        const selectorType = result.newSelector ? detectSelectorType(result.newSelector) : undefined;
-        const { file, line } = getCallerInfo();
-        
-        saveHealingResult({
-          file,
-          line,
-          originalSelector: selector,
-          newSelector: result.newSelector,
-          selectorType: selectorType,
-          status: 'failed',
-          timestamp: new Date().toISOString()
-        });
-      }
-      throw error;
-    };
 
-    if (originalClick) {
-      locator.click = async function(clickOptions?: any) {
+    for (const method of HEALABLE_ACTIONS) {
+      const originalMethod = locator[method];
+      if (typeof originalMethod !== 'function') continue;
+
+      const boundOriginal = originalMethod.bind(locator);
+
+      locator[method] = async function (...args: any[]) {
+        // Inject a default timeout into the last argument if it's an options object,
+        // but do NOT override an explicit timeout provided by the user.
+        const argsWithTimeout = injectDefaultTimeout(args, INITIAL_TIMEOUT_MS);
+
         try {
-          return await originalClick({ ...clickOptions, timeout: 5000 });
+          return await boundOriginal(...argsWithTimeout);
         } catch (error) {
+          // 1. Check cache first
           const cached = globalHealingCache.get(selector);
           if (cached) {
-            console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
+            console.log(`Using cached healing: ${selector} -> ${cached.newSelector}`);
             if (cached.success) {
-              return await page.locator(cached.newSelector).click(clickOptions);
+              return await page.locator(cached.newSelector)[method](...args);
             } else {
               throw error;
             }
           }
-          
-          console.log(`Click failed on "${selector}", attempting AI healing...`);
-          const result = await healer.healSelector(page, selector);
-          return await healAndRetry(error, result, () => 
-            page.locator(result.newSelector!).click(clickOptions)
-          );
-        }
-      };
-    }
 
-    if (originalFill) {
-      locator.fill = async function(value: string, fillOptions?: any) {
-        try {
-          return await originalFill(value, { ...fillOptions, timeout: 5000 });
-        } catch (error) {
-          const cached = globalHealingCache.get(selector);
-          if (cached) {
-            console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
-            if (cached.success) {
-              return await page.locator(cached.newSelector).fill(value, fillOptions);
-            } else {
-              throw error;
-            }
-          }
-          
-          console.log(`Fill failed on "${selector}", attempting AI healing...`);
+          // 2. Attempt AI healing
+          console.log(`"${method}" failed on "${selector}", attempting AI healing...`);
           const result = await healer.healSelector(page, selector);
-          return await healAndRetry(error, result, () => 
-            page.locator(result.newSelector!).fill(value, fillOptions)
-          );
+
+          if (result.success && result.newSelector) {
+            console.log(`Healed: "${selector}" -> "${result.newSelector}"`);
+            globalHealingCache.set(selector, { newSelector: result.newSelector, success: true });
+
+            const selectorType = detectSelectorType(result.newSelector);
+            const { file, line } = getCallerInfo();
+
+            saveHealingResult({
+              file,
+              line,
+              originalSelector: selector,
+              newSelector: result.newSelector,
+              selectorType,
+              status: 'healed',
+              timestamp: new Date().toISOString(),
+            });
+
+            try {
+              return await page.locator(result.newSelector)[method](...args);
+            } catch (healedError) {
+              console.log(`Healed selector also failed: "${result.newSelector}"`);
+              saveHealingResult({
+                file,
+                line,
+                originalSelector: selector,
+                newSelector: result.newSelector,
+                selectorType,
+                status: 'failed',
+                timestamp: new Date().toISOString(),
+              });
+              throw error; // throw original error
+            }
+          } else {
+            console.log(`Healing failed: ${result.error || 'No suggestion'}`);
+            const selectorType = result.newSelector ? detectSelectorType(result.newSelector) : undefined;
+            const { file, line } = getCallerInfo();
+
+            saveHealingResult({
+              file,
+              line,
+              originalSelector: selector,
+              newSelector: result.newSelector,
+              selectorType,
+              status: 'failed',
+              timestamp: new Date().toISOString(),
+            });
+            throw error;
+          }
         }
       };
     }
