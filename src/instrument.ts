@@ -14,6 +14,9 @@ interface HealingResult {
   timestamp: string;
 }
 
+// Short enough to leave time for healing within the test's own timeout
+const DEFAULT_ACTION_TIMEOUT = 5000;
+
 const globalHealingCache = new Map<string, { newSelector: string; success: boolean }>();
 
 function getCallerInfo(): { file: string; line: number } {
@@ -151,7 +154,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
     if (originalClick) {
       locator.click = async function(clickOptions?: any) {
         try {
-          return await originalClick({ ...clickOptions, timeout: 5000 });
+          return await originalClick({ ...clickOptions, timeout: clickOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT });
         } catch (error) {
           const cached = globalHealingCache.get(selector);
           if (cached) {
@@ -175,7 +178,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
     if (originalFill) {
       locator.fill = async function(value: string, fillOptions?: any) {
         try {
-          return await originalFill(value, { ...fillOptions, timeout: 5000 });
+          return await originalFill(value, { ...fillOptions, timeout: fillOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT });
         } catch (error) {
           const cached = globalHealingCache.get(selector);
           if (cached) {

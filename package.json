@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "playwright test",
     "dev": "tsc --watch",
     "prepublishOnly": "npm run build"
   },

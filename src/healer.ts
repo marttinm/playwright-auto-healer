@@ -2,6 +2,7 @@
 type PlaywrightPage = any;
 type PlaywrightLocator = any;
 import { HealerConfig, HealingResult } from './types';
+import { resolveConfig, getMissingApiKey } from './config';
 import { AIProvider } from './ai-provider';
 import { DOMManager } from './dom-manager';
 
@@ -12,35 +13,14 @@ export class AutoHealer {
   private healingCache: Map<string, HealingResult> = new Map();
 
   constructor(config: HealerConfig) {
-    const provider = (process.env.AI_PROVIDER as 'gemini' | 'ollama' | 'anthropic') || 'ollama';
-    
-    let apiKey = '';
-    if (provider === 'gemini') {
-      apiKey = process.env.GEMINI_API_KEY || '';
-    } else if (provider === 'anthropic') {
-      apiKey = process.env.ANTHROPIC_API_KEY || '';
-    }
-    
-    this.config = {
-      aiProvider: provider,
-      apiKey: apiKey,
-      ollamaModel: process.env.OLLAMA_MODEL || 'hhao/qwen2.5-coder-tools:7b',
-      ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
-      anthropicModel: process.env.ANTHROPIC_MODEL || 'claude-3-haiku-20240307',
-      createPR: false,
-      projectPath: process.cwd(),
-      maxRetries: 1,
-      ...config
-    };
+    this.config = resolveConfig(config);
+    const provider = this.config.aiProvider;
 
     console.log(`Using AI Provider: ${provider}`);
-    
-    if (provider === 'gemini' && !this.config.apiKey) {
-      throw new Error('GEMINI_API_KEY is required when using Gemini provider. Set AI_PROVIDER=ollama to use local Ollama instead.');
-    }
 
-    if (provider === 'anthropic' && !this.config.apiKey) {
-      throw new Error('ANTHROPIC_API_KEY is required when using Anthropic provider. Set AI_PROVIDER=ollama to use local Ollama instead.');
+    const missingKey = getMissingApiKey(this.config);
+    if (missingKey) {
+      throw new Error(`${missingKey} is required when using the ${provider} provider. Set AI_PROVIDER=ollama to use local Ollama instead.`);
     }
 
     this.aiProvider = new AIProvider(
