@@ -1,8 +1,9 @@
 // Using generic types to avoid Playwright version conflicts
 type PlaywrightPage = any;
 type PlaywrightLocator = any;
-import { AutoHealer } from './healer';
-import { HealerConfig } from './types';
+import { AutoHealer, elementExists } from './healer';
+import { recordHealing } from './results';
+import { HealAction, HealerConfig } from './types';
 
 export class PlaywrightHealer {
   private page: PlaywrightPage;
@@ -15,31 +16,32 @@ export class PlaywrightHealer {
   }
 
   async click(selector: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'click', async (locator) => {
       await locator.click({ timeout: 5000 });
     });
   }
 
   async fill(selector: string, text: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'fill', async (locator) => {
       await locator.fill(text, { timeout: 5000 });
     });
   }
 
   async type(selector: string, text: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'type', async (locator) => {
       await locator.type(text, { timeout: 5000 });
     });
   }
 
   async waitFor(selector: string, timeout = 5000): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'waitFor', async (locator) => {
       await locator.waitFor({ timeout });
     });
   }
 
   private async tryAction(
     selector: string,
+    actionName: HealAction,
     action: (locator: PlaywrightLocator) => Promise<void>
   ): Promise<void> {
     try {
@@ -47,10 +49,12 @@ export class PlaywrightHealer {
       // Use shorter timeout for initial try to fail fast
       await action(locator);
     } catch (error) {
+      if (await elementExists(this.page.locator(selector))) throw error;
+
       console.log(`Selector failed: ${selector}`);
       
       // Try healing
-      const result = await this.healer.healSelector(this.page, selector);
+      const result = await this.healer.healSelector(this.page, selector, actionName);
       
       if (result.success && result.newSelector) {
         console.log(`Retrying with healed selector...`);
@@ -64,9 +68,16 @@ export class PlaywrightHealer {
         });
         
         const healedLocator = this.page.locator(result.newSelector);
-        await action(healedLocator);
+        try {
+          await action(healedLocator);
+        } catch (healedError) {
+          recordHealing(selector, result.newSelector, 'failed');
+          throw healedError;
+        }
+        recordHealing(selector, result.newSelector, 'healed');
       } else {
         console.log(`Healing failed: ${result.error}`);
+        recordHealing(selector, result.newSelector, 'failed');
         throw error;
       }
     }

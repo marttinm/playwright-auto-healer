@@ -1,6 +1,14 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Ollama } from 'ollama';
 import Anthropic from '@anthropic-ai/sdk';
+import { HealAction } from './types';
+
+const ACTION_HINTS: Record<HealAction, string> = {
+  click: 'The test was clicking the element. If the selector name fits more than one element, prefer a button, link or checkbox.',
+  fill: 'The test was entering text, so the element must be an input, textarea or other editable element.',
+  type: 'The test was entering text, so the element must be an input, textarea or other editable element.',
+  waitFor: 'The test was waiting for the element. It can be any kind of element.',
+};
 
 export class AIProvider {
   private geminiClient?: GoogleGenerativeAI;
@@ -13,7 +21,7 @@ export class AIProvider {
   constructor(provider: 'gemini' | 'ollama' | 'anthropic' = 'gemini', apiKey?: string, ollamaModel?: string, ollamaBaseUrl?: string, anthropicModel?: string) {
     this.provider = provider;
     this.ollamaModel = ollamaModel || 'hhao/qwen2.5-coder-tools:7b';
-    this.anthropicModel = anthropicModel || 'claude-3-haiku-20240307';
+    this.anthropicModel = anthropicModel || 'claude-haiku-5-5';
 
     if (provider === 'gemini') {
       if (!apiKey) {
@@ -33,9 +41,10 @@ export class AIProvider {
   async suggestSelector(
     brokenSelector: string,
     currentDOM: string,
-    historicalDOM?: string
+    historicalDOM?: string,
+    action?: HealAction
   ): Promise<string> {
-    const prompt = this.buildPrompt(brokenSelector, currentDOM, historicalDOM);
+    const prompt = this.buildPrompt(brokenSelector, currentDOM, historicalDOM, action);
     
     if (this.provider === 'ollama') {
       return this.suggestWithOllama(prompt);
@@ -77,13 +86,14 @@ export class AIProvider {
   }
 
   private async suggestWithGemini(prompt: string): Promise<string> {
-    const models = ['models/gemini-1.5-flash', 'models/gemini-1.5-pro', 'models/gemini-pro'];
+    // The alias keeps healing working if Google retires the first model
+    const models = ['models/gemini-3.5-flash-lite', 'models/gemini-flash-latest'];
     
     for (const modelName of models) {
       try {
         const model = this.geminiClient!.getGenerativeModel({ model: modelName });
         const result = await model.generateContent(prompt);
-        return result.response.text()?.trim() || '';
+        return result.response.text().replace(/```(?:css|javascript|typescript)?\n?/g, '').trim();
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         
@@ -116,12 +126,13 @@ export class AIProvider {
       
       const response = await this.anthropicClient!.messages.create({
         model: this.anthropicModel,
-        max_tokens: 1024,
+        max_tokens: 4096, // Thinking counts too
         messages: [{ role: 'user', content: prompt }],
       });
 
-      const content = response.content[0];
-      let suggestion = content.type === 'text' ? content.text.trim() : '';
+      // Current models can return a thinking block before the text
+      const text = response.content.find(block => block.type === 'text');
+      let suggestion = text ? text.text.trim() : '';
       
       suggestion = suggestion.replace(/```(?:css|javascript|typescript)?\n?/g, '');
       suggestion = suggestion.replace(/```\n?/g, '');
@@ -135,11 +146,11 @@ export class AIProvider {
     }
   }
 
-  private buildPrompt(selector: string, currentDOM: string, historicalDOM?: string): string {
+  private buildPrompt(selector: string, currentDOM: string, historicalDOM?: string, action?: HealAction): string {
     return `Find a CSS selector for an element in HTML.
 
 BROKEN SELECTOR: "${selector}"
-
+${action ? `FAILED ACTION: ${action}\n${ACTION_HINTS[action]}\n` : ''}
 HTML:
 ${this.truncateDOM(currentDOM)}
 

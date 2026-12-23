@@ -5,6 +5,7 @@ const HEALER_ENV_VARS = [
   'ANTHROPIC_MODEL',
   'OLLAMA_MODEL',
   'OLLAMA_BASE_URL',
+  'PLAYWRIGHT_HEALER_RESULTS_FILE',
 ];
 
 /** Keeps the developer's own .env from leaking into the tests. */
