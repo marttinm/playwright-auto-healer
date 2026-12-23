@@ -21,7 +21,7 @@ export class AIProvider {
   constructor(provider: 'gemini' | 'ollama' | 'anthropic' = 'gemini', apiKey?: string, ollamaModel?: string, ollamaBaseUrl?: string, anthropicModel?: string) {
     this.provider = provider;
     this.ollamaModel = ollamaModel || 'hhao/qwen2.5-coder-tools:7b';
-    this.anthropicModel = anthropicModel || 'claude-3-haiku-20240307';
+    this.anthropicModel = anthropicModel || 'claude-haiku-5-5';
 
     if (provider === 'gemini') {
       if (!apiKey) {
@@ -125,12 +125,13 @@ export class AIProvider {
       
       const response = await this.anthropicClient!.messages.create({
         model: this.anthropicModel,
-        max_tokens: 1024,
+        max_tokens: 4096, // Thinking counts too
         messages: [{ role: 'user', content: prompt }],
       });
 
-      const content = response.content[0];
-      let suggestion = content.type === 'text' ? content.text.trim() : '';
+      // Current models can return a thinking block before the text
+      const text = response.content.find(block => block.type === 'text');
+      let suggestion = text ? text.text.trim() : '';
       
       suggestion = suggestion.replace(/```(?:css|javascript|typescript)?\n?/g, '');
       suggestion = suggestion.replace(/```\n?/g, '');

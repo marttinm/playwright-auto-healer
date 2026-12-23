@@ -58,7 +58,7 @@ GEMINI_API_KEY=your_api_key_here
 # Option 3: Use Anthropic Claude (requires API key)
 AI_PROVIDER=anthropic
 ANTHROPIC_API_KEY=your_api_key_here
-ANTHROPIC_MODEL=claude-3-haiku-20240307
+ANTHROPIC_MODEL=claude-haiku-5-5
 ```
 
 ### Basic Usage
@@ -349,7 +349,7 @@ GEMINI_API_KEY=your_gemini_api_key_here     # Required for Gemini
 
 # Anthropic Configuration (alternative provider)
 ANTHROPIC_API_KEY=your_anthropic_api_key    # Required for Anthropic
-ANTHROPIC_MODEL=claude-3-haiku-20240307     # Claude model to use
+ANTHROPIC_MODEL=claude-haiku-5-5            # Claude model to use
 ```
 
 ### Example Configurations
@@ -376,7 +376,7 @@ setupAutoHealing(page, {
 setupAutoHealing(page, {
   aiProvider: 'anthropic',
   apiKey: process.env.ANTHROPIC_API_KEY,
-  anthropicModel: 'claude-3-haiku-20240307'
+  anthropicModel: 'claude-haiku-5-5'
 });
 ```
 

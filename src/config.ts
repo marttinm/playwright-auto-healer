@@ -17,7 +17,7 @@ export function resolveConfig(config: HealerConfig = {}): Required<HealerConfig>
     apiKey: config.apiKey ?? ((keyVar && process.env[keyVar]) || ''),
     ollamaModel: config.ollamaModel ?? (process.env.OLLAMA_MODEL || 'hhao/qwen2.5-coder-tools:7b'),
     ollamaBaseUrl: config.ollamaBaseUrl ?? (process.env.OLLAMA_BASE_URL || 'http://localhost:11434'),
-    anthropicModel: config.anthropicModel ?? (process.env.ANTHROPIC_MODEL || 'claude-3-haiku-20240307'),
+    anthropicModel: config.anthropicModel ?? (process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5'),
     createPR: config.createPR ?? false,
     projectPath: config.projectPath ?? process.cwd(),
     maxRetries: config.maxRetries ?? 1,
