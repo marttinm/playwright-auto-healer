@@ -23,6 +23,35 @@ export function healingCacheKey(selector: string, action?: HealAction): string {
   return `${action ?? ''}:${selector}`;
 }
 
+/** Why the suggested element cannot be the right one, or undefined if it looks valid. */
+async function findSuggestionProblem(locator: PlaywrightLocator, action?: HealAction): Promise<string | undefined> {
+  const count = await locator.count();
+  if (count !== 1) return `Suggested selector matches ${count} elements instead of one`;
+
+  if (action === 'fill' || action === 'type') {
+    const acceptsText = await locator.evaluate((element: any, action: HealAction) => {
+      // Same rules as Playwright: fill goes from a label, or plain content inside it, to the
+      // label's control. type only focuses the element, which works for the label itself.
+      const isControl = element.isContentEditable || element.matches(
+        'a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=radio]'
+      );
+      const label = action === 'fill' ? element.closest('label') : element.matches('label') && element;
+      const target = (!isControl && label && label.control) || element;
+      const nonTextInputs = ['button', 'checkbox', 'file', 'hidden', 'image', 'radio', 'reset', 'submit'];
+      const isTextField = target.tagName === 'TEXTAREA' ||
+        (target.tagName === 'INPUT' && !nonTextInputs.includes(target.type));
+      if (action === 'fill') return isTextField || target.isContentEditable;
+
+      // fill waits for the field to become editable and fails if it never does. type does not:
+      // it silently enters nothing unless the element can take focus and text right now.
+      if (isTextField) return !target.readOnly && !target.matches(':disabled');
+      return target.isContentEditable && !target.parentElement?.isContentEditable;
+    }, action, { timeout: 2000 });
+    if (!acceptsText) return `Suggested element does not accept text, so it cannot be used for a ${action}`;
+  }
+  return undefined;
+}
+
 export class AutoHealer {
   private aiProvider: AIProvider;
   private domManager: DOMManager;
@@ -91,7 +120,19 @@ export class AutoHealer {
       try {
         const locator = page.locator(newSelector);
         await locator.first().waitFor({ timeout: 2000 });
-        
+
+        const problem = await findSuggestionProblem(locator, action);
+        if (problem) {
+          const rejected: HealingResult = {
+            success: false,
+            originalSelector: selector,
+            newSelector,
+            error: problem
+          };
+          this.healingCache.set(cacheKey, rejected);
+          return rejected;
+        }
+
         // Save successful DOM for future reference
         await this.domManager.saveDOM(selector, currentDOM);
         
