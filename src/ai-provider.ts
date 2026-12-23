@@ -86,13 +86,14 @@ export class AIProvider {
   }
 
   private async suggestWithGemini(prompt: string): Promise<string> {
-    const models = ['models/gemini-1.5-flash', 'models/gemini-1.5-pro', 'models/gemini-pro'];
+    // The alias keeps healing working if Google retires the first model
+    const models = ['models/gemini-3.5-flash-lite', 'models/gemini-flash-latest'];
     
     for (const modelName of models) {
       try {
         const model = this.geminiClient!.getGenerativeModel({ model: modelName });
         const result = await model.generateContent(prompt);
-        return result.response.text()?.trim() || '';
+        return result.response.text().replace(/```(?:css|javascript|typescript)?\n?/g, '').trim();
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         
