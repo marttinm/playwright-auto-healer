@@ -4,6 +4,7 @@ import { config } from 'dotenv';
 import { spawn } from 'child_process';
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { resolveConfig, getMissingApiKey } from './config';
 
 config({ path: process.cwd() + '/.env' });
 
@@ -188,7 +189,7 @@ class PlaywrightHealerCLI {
   }
 }
 
-function parseArgs(): string[] {
+export function parseArgs(): string[] {
   const args = process.argv.slice(2);
   
   if (args.length === 0 || args[0] !== 'scan') {
@@ -197,9 +198,10 @@ function parseArgs(): string[] {
     process.exit(1);
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    console.error('Error: GEMINI_API_KEY not found in environment');
-    console.error('Create a .env file with: GEMINI_API_KEY=your_key_here');
+  const missingKey = getMissingApiKey(resolveConfig());
+  if (missingKey) {
+    console.error(`Error: ${missingKey} not found in environment`);
+    console.error(`Create a .env file with: ${missingKey}=your_key_here`);
     process.exit(1);
   }
 

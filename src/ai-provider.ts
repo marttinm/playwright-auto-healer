@@ -24,7 +24,6 @@ export class AIProvider {
       if (!apiKey) {
         throw new Error('Anthropic API key is required when using Anthropic provider');
       }
-      console.log(`Anthropic API Key (first 20 chars): ${apiKey.substring(0, 20)}...`);
       this.anthropicClient = new Anthropic({ apiKey });
     } else {
       this.ollamaClient = new Ollama({ host: ollamaBaseUrl || 'http://localhost:11434' });

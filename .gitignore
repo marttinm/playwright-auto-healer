@@ -4,3 +4,5 @@ dist/
 .env
 .DS_Store
 .playwright-healer/
+test-results/
+playwright-report/
