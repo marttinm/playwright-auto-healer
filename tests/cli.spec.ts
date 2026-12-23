@@ -24,13 +24,13 @@ test.afterEach(() => {
 });
 
 test('runs with the default Ollama provider without any API key', () => {
-  expect(parseArgs()).toEqual(['npx', 'playwright', 'test']);
+  expect(parseArgs()).toEqual({ command: ['npx', 'playwright', 'test'], strict: false });
 });
 
 test('runs with Anthropic without a Gemini key', () => {
   process.env.AI_PROVIDER = 'anthropic';
   process.env.ANTHROPIC_API_KEY = 'test-key';
-  expect(parseArgs()).toEqual(['npx', 'playwright', 'test']);
+  expect(parseArgs()).toEqual({ command: ['npx', 'playwright', 'test'], strict: false });
 });
 
 test('exits naming the missing key of the selected provider', () => {

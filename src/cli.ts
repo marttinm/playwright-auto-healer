@@ -2,43 +2,69 @@
 
 import { config } from 'dotenv';
 import { spawn } from 'child_process';
-import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'fs';
+import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { resolveConfig, getMissingApiKey } from './config';
+import { HealingRecord, clearHealingRecords, getResultsFile, loadHealingRecords } from './results';
 
 config({ path: process.cwd() + '/.env' });
 
-interface HealingResult {
-  file: string;
-  line: number;
-  originalSelector: string;
-  newSelector?: string;
-  status: 'healed' | 'failed';
-  timestamp: string;
+export interface ScanOptions {
+  command: string[];
+  /** Exit with an error if any selector had to be healed. */
+  strict: boolean;
 }
 
 class PlaywrightHealerCLI {
   private outputDir = '.playwright-healer/recommendations';
 
-  async run(command: string[]): Promise<void> {
+  /** Runs the tests, writes the reports and returns the exit code. */
+  async run({ command, strict }: ScanOptions): Promise<number> {
     console.log('Starting Playwright Auto-Healer...\n');
-    
-    this.cleanPreviousTempFiles();
-    
-    this.ensureOutputDirectory();
-    
-    const playwrightProcess = spawn(command[0], command.slice(1), {
-      stdio: 'inherit',
-      env: { ...process.env, PLAYWRIGHT_HEALER_ACTIVE: 'true' },
-      shell: true
-    });
 
-    playwrightProcess.on('close', (code) => {
-      setTimeout(() => {
-        this.generateReport();
-        console.log(`\nReports saved to ${this.outputDir}/`);
-        process.exit(code || 0);
-      }, 2000);
+    // Set only when another scan started this one: its results so far must survive
+    if (!process.env.PLAYWRIGHT_HEALER_RESULTS_FILE) clearHealingRecords();
+    this.ensureOutputDirectory();
+
+    const testsExitCode = await this.runTests(command);
+
+    let results: HealingRecord[] = [];
+    let resultsAreReliable = true;
+    try {
+      results = loadHealingRecords();
+    } catch (error) {
+      resultsAreReliable = false;
+      console.error(`\nCould not read the healing results: ${error instanceof Error ? error.message : error}`);
+    }
+
+    this.generateReport(results);
+    console.log(`\nReports saved to ${this.outputDir}/`);
+
+    if (!strict) return testsExitCode;
+
+    const healed = results.filter(r => r.status === 'healed');
+    if (healed.length > 0) {
+      console.error('\nStrict mode: these selectors are broken and had to be healed. Check each suggestion before using it:');
+      const lines = healed.map(r => `  ${r.file}:${r.line}  ${r.originalSelector} -> ${r.newSelector}`);
+      new Set(lines).forEach(line => console.error(line));
+    }
+    return testsExitCode || (healed.length > 0 || !resultsAreReliable ? 1 : 0);
+  }
+
+  private runTests(command: string[]): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const playwrightProcess = spawn(command[0], command.slice(1), {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          PLAYWRIGHT_HEALER_ACTIVE: 'true',
+          PLAYWRIGHT_HEALER_RESULTS_FILE: getResultsFile()
+        },
+        shell: true
+      });
+      playwrightProcess.on('error', reject);
+      // The code is null when a signal ended the process: that is not a success
+      playwrightProcess.on('close', code => resolve(code ?? 1));
     });
   }
 
@@ -48,20 +74,7 @@ class PlaywrightHealerCLI {
     }
   }
 
-  private cleanPreviousTempFiles(): void {
-    const tempFile = join(process.cwd(), '.playwright-healer', 'temp', 'healing-results.json');
-    if (existsSync(tempFile)) {
-      try { 
-        require('fs').unlinkSync(tempFile);
-        console.log('Cleaned previous temp files');
-      } catch (e) { 
-        // Ignore errors if file is in use
-      }
-    }
-  }
-
-  private generateReport(): void {
-    const results = this.loadHealingResults();
+  private generateReport(results: HealingRecord[]): void {
     const healed = results.filter(r => r.status === 'healed');
     const failed = results.filter(r => r.status === 'failed');
 
@@ -96,20 +109,7 @@ class PlaywrightHealerCLI {
     }
   }
 
-  private loadHealingResults(): HealingResult[] {
-    const tempFile = join(process.cwd(), '.playwright-healer', 'temp', 'healing-results.json');
-    
-    if (existsSync(tempFile)) {
-      try {
-        return JSON.parse(readFileSync(tempFile, 'utf-8'));
-      } catch (e) {
-        return [];
-      }
-    }
-    return [];
-  }
-
-  private generateMarkdown(healed: HealingResult[], failed: HealingResult[]): string {
+  private generateMarkdown(healed: HealingRecord[], failed: HealingRecord[]): string {
     // Deduplicate results by file+line+originalSelector only (keep first occurrence)
     const dedupeHealed = Array.from(
       new Map(healed.map(r => [`${r.file}:${r.line}:${r.originalSelector}`, r])).values()
@@ -128,7 +128,7 @@ class PlaywrightHealerCLI {
       md += `## Successfully Healed\n\n`;
       
       // Group by file and sort by line number
-      const byFile = new Map<string, HealingResult[]>();
+      const byFile = new Map<string, HealingRecord[]>();
       dedupeHealed.forEach(r => {
         const file = r.file || 'unknown';
         if (!byFile.has(file)) byFile.set(file, []);
@@ -157,7 +157,7 @@ class PlaywrightHealerCLI {
       md += `## Failed to Heal\n\n`;
       
       // Group by file and sort by line number
-      const byFile = new Map<string, HealingResult[]>();
+      const byFile = new Map<string, HealingRecord[]>();
       dedupeFailed.forEach(r => {
         const file = r.file || 'unknown';
         if (!byFile.has(file)) byFile.set(file, []);
@@ -189,12 +189,17 @@ class PlaywrightHealerCLI {
   }
 }
 
-export function parseArgs(): string[] {
+export function runScan(options: ScanOptions): Promise<number> {
+  return new PlaywrightHealerCLI().run(options);
+}
+
+export function parseArgs(): ScanOptions {
   const args = process.argv.slice(2);
   
   if (args.length === 0 || args[0] !== 'scan') {
-    console.error('Usage: playwright-auto-healer scan [command]');
+    console.error('Usage: playwright-auto-healer scan [--strict] [command]');
     console.error('Example: playwright-auto-healer scan "npx playwright test"');
+    console.error('  --strict  exit with an error if any selector had to be healed (for CI)');
     process.exit(1);
   }
 
@@ -205,20 +210,22 @@ export function parseArgs(): string[] {
     process.exit(1);
   }
 
-  if (args.length === 1) {
-    return ['npx', 'playwright', 'test'];
+  const strict = args[1] === '--strict';
+  if (args.includes('--strict', 2)) {
+    console.error('Error: --strict must go right after "scan", before the test command');
+    process.exit(1);
   }
-
-  const commandStr = args.slice(1).join(' ');
-  return commandStr.split(' ');
+  const command = args.slice(strict ? 2 : 1).join(' ') || 'npx playwright test';
+  return { command: command.split(' '), strict };
 }
 
 async function main(): Promise<void> {
-  const command = parseArgs();
-  const cli = new PlaywrightHealerCLI();
-  await cli.run(command);
+  process.exit(await runScan(parseArgs()));
 }
 
 if (require.main === module) {
-  main().catch(console.error);
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
 }

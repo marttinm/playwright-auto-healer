@@ -108,6 +108,16 @@ test('login test', async ({ page }) => {
 npx playwright-auto-healer scan "npx playwright test"
 ```
 
+**Strict mode for CI:** add `--strict` right after `scan`. The tests still run and heal as usual, but if any selector had to be healed the command lists them and exits with an error, so a wrong healing cannot go unnoticed behind a green build:
+
+```bash
+npx playwright-auto-healer scan --strict "npx playwright test"
+```
+
+Strict mode covers the methods that heal automatically (1, 2 and 4). With Method 3 you handle each result yourself, so it is not counted.
+
+The tests must be able to write to the project folder where `scan` runs. If they run on another machine or in a container that does not share it, `scan` cannot see their healings.
+
 ---
 
 ### Method 2: Setup Function (Automatic Instrumentation) • Auto-continues
@@ -382,7 +392,7 @@ After running tests, the library creates an organized folder structure:
 ├── logs/                        # Historical DOM snapshots
 │   └── *_dom.html              # Saved for debugging
 └── temp/                       # Runtime files (auto-cleaned)
-    ├── healing-results.json    # Current session results
+    ├── healing-results.jsonl   # Current session results
     └── last-prompt.txt         # Last AI prompt (debugging)
 ```
 

@@ -1,8 +1,7 @@
 import { instrumentPage } from './instrument';
 import { HealerConfig } from './types';
 import { resolveConfig, getMissingApiKey } from './config';
-import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { loadHealingRecords } from './results';
 import { config } from 'dotenv';
 
 config();
@@ -27,16 +26,9 @@ export function getHealingResults(): Array<{
   status: 'healed' | 'failed';
   timestamp: string;
 }> {
-  const tempFilePath = join(process.cwd(), '.playwright-healer', 'temp', 'healing-results.json');
-  
-  if (existsSync(tempFilePath)) {
-    try {
-      const content = readFileSync(tempFilePath, 'utf-8');
-      return JSON.parse(content);
-    } catch (e) {
-      return [];
-    }
+  try {
+    return loadHealingRecords();
+  } catch {
+    return [];
   }
-  
-  return [];
 }

@@ -1,7 +1,8 @@
 // Using generic types to avoid Playwright version conflicts
 type PlaywrightPage = any;
 type PlaywrightLocator = any;
-import { AutoHealer } from './healer';
+import { AutoHealer, elementExists } from './healer';
+import { recordHealing } from './results';
 import { HealAction, HealerConfig } from './types';
 
 export class PlaywrightHealer {
@@ -48,6 +49,8 @@ export class PlaywrightHealer {
       // Use shorter timeout for initial try to fail fast
       await action(locator);
     } catch (error) {
+      if (await elementExists(this.page.locator(selector))) throw error;
+
       console.log(`Selector failed: ${selector}`);
       
       // Try healing
@@ -65,9 +68,16 @@ export class PlaywrightHealer {
         });
         
         const healedLocator = this.page.locator(result.newSelector);
-        await action(healedLocator);
+        try {
+          await action(healedLocator);
+        } catch (healedError) {
+          recordHealing(selector, result.newSelector, 'failed');
+          throw healedError;
+        }
+        recordHealing(selector, result.newSelector, 'healed');
       } else {
         console.log(`Healing failed: ${result.error}`);
+        recordHealing(selector, result.newSelector, 'failed');
         throw error;
       }
     }
