@@ -1,7 +1,7 @@
 // Using generic types to avoid Playwright version conflicts
 type PlaywrightPage = any;
 type PlaywrightLocator = any;
-import { HealerConfig, HealingResult } from './types';
+import { HealAction, HealerConfig, HealingResult } from './types';
 import { resolveConfig, getMissingApiKey } from './config';
 import { AIProvider } from './ai-provider';
 import { DOMManager } from './dom-manager';
@@ -16,6 +16,11 @@ export async function elementExists(locator: PlaywrightLocator): Promise<boolean
   } catch {
     return false; // e.g. invalid selector syntax
   }
+}
+
+/** Healings are cached per action: the right element for a click may be wrong for a fill. */
+export function healingCacheKey(selector: string, action?: HealAction): string {
+  return `${action ?? ''}:${selector}`;
 }
 
 export class AutoHealer {
@@ -45,7 +50,7 @@ export class AutoHealer {
     this.domManager = new DOMManager(this.config.projectPath);
   }
 
-  async healSelector(page: PlaywrightPage, selector: string): Promise<HealingResult> {
+  async healSelector(page: PlaywrightPage, selector: string, action?: HealAction): Promise<HealingResult> {
     try {
       if (await elementExists(page.locator(selector))) {
         return {
@@ -55,7 +60,8 @@ export class AutoHealer {
         };
       }
 
-      const cached = this.healingCache.get(selector);
+      const cacheKey = healingCacheKey(selector, action);
+      const cached = this.healingCache.get(cacheKey);
       if (cached) {
         console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
         return cached;
@@ -69,7 +75,8 @@ export class AutoHealer {
       const newSelector = await this.aiProvider.suggestSelector(
         selector,
         currentDOM,
-        historicalDOM
+        historicalDOM,
+        action
       );
 
       if (!newSelector) {
@@ -99,7 +106,7 @@ export class AutoHealer {
         };
         
         // Cache successful healing
-        this.healingCache.set(selector, result);
+        this.healingCache.set(cacheKey, result);
         
         return result;
       } catch {
@@ -111,7 +118,7 @@ export class AutoHealer {
         };
         
         // Cache failed healing to avoid retrying
-        this.healingCache.set(selector, result);
+        this.healingCache.set(cacheKey, result);
         
         return result;
       }

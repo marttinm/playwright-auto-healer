@@ -2,7 +2,7 @@
 type PlaywrightPage = any;
 type PlaywrightLocator = any;
 import { AutoHealer } from './healer';
-import { HealerConfig } from './types';
+import { HealAction, HealerConfig } from './types';
 
 export class PlaywrightHealer {
   private page: PlaywrightPage;
@@ -15,31 +15,32 @@ export class PlaywrightHealer {
   }
 
   async click(selector: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'click', async (locator) => {
       await locator.click({ timeout: 5000 });
     });
   }
 
   async fill(selector: string, text: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'fill', async (locator) => {
       await locator.fill(text, { timeout: 5000 });
     });
   }
 
   async type(selector: string, text: string): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'type', async (locator) => {
       await locator.type(text, { timeout: 5000 });
     });
   }
 
   async waitFor(selector: string, timeout = 5000): Promise<void> {
-    await this.tryAction(selector, async (locator) => {
+    await this.tryAction(selector, 'waitFor', async (locator) => {
       await locator.waitFor({ timeout });
     });
   }
 
   private async tryAction(
     selector: string,
+    actionName: HealAction,
     action: (locator: PlaywrightLocator) => Promise<void>
   ): Promise<void> {
     try {
@@ -50,7 +51,7 @@ export class PlaywrightHealer {
       console.log(`Selector failed: ${selector}`);
       
       // Try healing
-      const result = await this.healer.healSelector(this.page, selector);
+      const result = await this.healer.healSelector(this.page, selector, actionName);
       
       if (result.success && result.newSelector) {
         console.log(`Retrying with healed selector...`);

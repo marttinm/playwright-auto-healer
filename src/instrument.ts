@@ -1,6 +1,6 @@
 type PlaywrightPage = any;
-import { AutoHealer, elementExists } from './healer';
-import { HealerConfig } from './types';
+import { AutoHealer, elementExists, healingCacheKey } from './healer';
+import { HealAction, HealerConfig } from './types';
 import { writeFileSync, existsSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 
@@ -99,11 +99,11 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
     const originalClick = locator.click?.bind(locator);
     const originalFill = locator.fill?.bind(locator);
     
-    const healAndRetry = async (error: any, result: any, actionFn: () => Promise<any>) => {
+    const healAndRetry = async (action: HealAction, error: any, result: any, actionFn: () => Promise<any>) => {
       if (result.success && result.newSelector) {
         console.log(`Healed: "${selector}" -> "${result.newSelector}"`);
         
-        globalHealingCache.set(selector, { newSelector: result.newSelector, success: true });
+        globalHealingCache.set(healingCacheKey(selector, action), { newSelector: result.newSelector, success: true });
         
         const selectorType = detectSelectorType(result.newSelector);
         const { file, line } = getCallerInfo();
@@ -160,7 +160,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
         } catch (error) {
           if (await elementExists(locator)) throw error;
 
-          const cached = globalHealingCache.get(selector);
+          const cached = globalHealingCache.get(healingCacheKey(selector, 'click'));
           if (cached) {
             console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
             if (cached.success) {
@@ -171,8 +171,8 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
           }
           
           console.log(`Click failed on "${selector}", attempting AI healing...`);
-          const result = await healer.healSelector(page, selector);
-          return await healAndRetry(error, result, () => 
+          const result = await healer.healSelector(page, selector, 'click');
+          return await healAndRetry('click', error, result, () =>
             originalLocator(result.newSelector!).click(actionOptions)
           );
         }
@@ -187,7 +187,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
         } catch (error) {
           if (await elementExists(locator)) throw error;
 
-          const cached = globalHealingCache.get(selector);
+          const cached = globalHealingCache.get(healingCacheKey(selector, 'fill'));
           if (cached) {
             console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
             if (cached.success) {
@@ -198,8 +198,8 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
           }
           
           console.log(`Fill failed on "${selector}", attempting AI healing...`);
-          const result = await healer.healSelector(page, selector);
-          return await healAndRetry(error, result, () => 
+          const result = await healer.healSelector(page, selector, 'fill');
+          return await healAndRetry('fill', error, result, () =>
             originalLocator(result.newSelector!).fill(value, actionOptions)
           );
         }

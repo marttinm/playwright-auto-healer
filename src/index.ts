@@ -1,7 +1,7 @@
 export { PlaywrightHealer, withAutoHealing } from './playwright-wrapper';
 export { AutoHealer } from './healer';
 export { setupAutoHealing, getHealingResults } from './setup';
-export type { HealerConfig, HealingResult } from './types';
+export type { HealerConfig, HealingResult, HealAction } from './types';
 
 // Re-export test and expect for CLI usage (only works if @playwright/test is installed)
 // This is a runtime export that won't break compilation

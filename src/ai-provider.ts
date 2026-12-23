@@ -1,6 +1,14 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Ollama } from 'ollama';
 import Anthropic from '@anthropic-ai/sdk';
+import { HealAction } from './types';
+
+const ACTION_HINTS: Record<HealAction, string> = {
+  click: 'The test was clicking the element. If the selector name fits more than one element, prefer a button, link or checkbox.',
+  fill: 'The test was entering text, so the element must be an input, textarea or other editable element.',
+  type: 'The test was entering text, so the element must be an input, textarea or other editable element.',
+  waitFor: 'The test was waiting for the element. It can be any kind of element.',
+};
 
 export class AIProvider {
   private geminiClient?: GoogleGenerativeAI;
@@ -33,9 +41,10 @@ export class AIProvider {
   async suggestSelector(
     brokenSelector: string,
     currentDOM: string,
-    historicalDOM?: string
+    historicalDOM?: string,
+    action?: HealAction
   ): Promise<string> {
-    const prompt = this.buildPrompt(brokenSelector, currentDOM, historicalDOM);
+    const prompt = this.buildPrompt(brokenSelector, currentDOM, historicalDOM, action);
     
     if (this.provider === 'ollama') {
       return this.suggestWithOllama(prompt);
@@ -135,11 +144,11 @@ export class AIProvider {
     }
   }
 
-  private buildPrompt(selector: string, currentDOM: string, historicalDOM?: string): string {
+  private buildPrompt(selector: string, currentDOM: string, historicalDOM?: string, action?: HealAction): string {
     return `Find a CSS selector for an element in HTML.
 
 BROKEN SELECTOR: "${selector}"
-
+${action ? `FAILED ACTION: ${action}\n${ACTION_HINTS[action]}\n` : ''}
 HTML:
 ${this.truncateDOM(currentDOM)}
 
