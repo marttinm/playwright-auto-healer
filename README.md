@@ -390,8 +390,8 @@ After running tests, the library creates an organized folder structure:
 │   ├── healing-report.md        # Human-readable report
 │   └── selector-recommendations.json  # Machine-readable data
 ├── logs/                        # Historical DOM snapshots
-│   └── *_dom.html              # Saved for debugging
-└── temp/                       # Runtime files (auto-cleaned)
+│   └── *_snapshot.html         # Saved for debugging
+└── temp/                       # Runtime files
     ├── healing-results.jsonl   # Current session results
     └── last-prompt.txt         # Last AI prompt (debugging)
 ```
@@ -399,7 +399,7 @@ After running tests, the library creates an organized folder structure:
 **File Management Best Practices:**
 - Add `.playwright-healer/` to your `.gitignore`
 - `recommendations/` and `logs/` are kept permanently for review
-- `temp/` is automatically cleaned at the **start** of each run (not end)
+- The results in `temp/` are automatically cleaned at the **start** of each `scan` (not end)
 - Follows the same pattern as Playwright, Jest, and Cypress
 
 ## 🔍 How It Works
@@ -434,6 +434,14 @@ After running tests, the library creates an organized folder structure:
 │  Generate Report    │  Save recommendations for code updates
 └─────────────────────┘
 ```
+
+## Privacy
+
+To suggest a selector, the HTML of the page's `<body>` is sent to the AI provider you choose, together with the HTML saved the last time the same selector was healed, if there is one. Each is cut to 8000 characters. With Ollama's default URL it stays on your machine; Gemini and Anthropic are external services.
+
+The content of text fields, hidden inputs, textareas and editable elements is removed first, so what your tests type into them is not sent. **Everything else on the page is sent**, including text the page itself displays, such as a greeting with the user's name. Use test data, not real customer data.
+
+When a selector is healed, the cleaned HTML of the whole page is also saved in `.playwright-healer/logs/`. Files ending in `_dom.html` come from version 1.0.5 or earlier and may contain typed text: they are no longer used, and you can delete them. With Ollama and Anthropic, the last prompt is also saved in `.playwright-healer/temp/last-prompt.txt` until the next one replaces it, so delete that file too if version 1.0.5 or earlier wrote it.
 
 ## Reports
 
