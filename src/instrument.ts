@@ -1,5 +1,5 @@
 type PlaywrightPage = any;
-import { AutoHealer } from './healer';
+import { AutoHealer, elementExists } from './healer';
 import { HealerConfig } from './types';
 import { writeFileSync, existsSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -91,6 +91,7 @@ function saveHealingResult(result: HealingResult): void {
 
 export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void {
   const healer = new AutoHealer(config);
+  // Healed retries use this one: going through the instrumented locator could heal in a loop
   const originalLocator = page.locator.bind(page);
 
   page.locator = function(selector: string, options?: any) {
@@ -153,14 +154,17 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
 
     if (originalClick) {
       locator.click = async function(clickOptions?: any) {
+        const actionOptions = { ...clickOptions, timeout: clickOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT };
         try {
-          return await originalClick({ ...clickOptions, timeout: clickOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT });
+          return await originalClick(actionOptions);
         } catch (error) {
+          if (await elementExists(locator)) throw error;
+
           const cached = globalHealingCache.get(selector);
           if (cached) {
             console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
             if (cached.success) {
-              return await page.locator(cached.newSelector).click(clickOptions);
+              return await originalLocator(cached.newSelector).click(actionOptions);
             } else {
               throw error;
             }
@@ -169,7 +173,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
           console.log(`Click failed on "${selector}", attempting AI healing...`);
           const result = await healer.healSelector(page, selector);
           return await healAndRetry(error, result, () => 
-            page.locator(result.newSelector!).click(clickOptions)
+            originalLocator(result.newSelector!).click(actionOptions)
           );
         }
       };
@@ -177,14 +181,17 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
 
     if (originalFill) {
       locator.fill = async function(value: string, fillOptions?: any) {
+        const actionOptions = { ...fillOptions, timeout: fillOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT };
         try {
-          return await originalFill(value, { ...fillOptions, timeout: fillOptions?.timeout ?? DEFAULT_ACTION_TIMEOUT });
+          return await originalFill(value, actionOptions);
         } catch (error) {
+          if (await elementExists(locator)) throw error;
+
           const cached = globalHealingCache.get(selector);
           if (cached) {
             console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
             if (cached.success) {
-              return await page.locator(cached.newSelector).fill(value, fillOptions);
+              return await originalLocator(cached.newSelector).fill(value, actionOptions);
             } else {
               throw error;
             }
@@ -193,7 +200,7 @@ export function instrumentPage(page: PlaywrightPage, config: HealerConfig): void
           console.log(`Fill failed on "${selector}", attempting AI healing...`);
           const result = await healer.healSelector(page, selector);
           return await healAndRetry(error, result, () => 
-            page.locator(result.newSelector!).fill(value, fillOptions)
+            originalLocator(result.newSelector!).fill(value, actionOptions)
           );
         }
       };

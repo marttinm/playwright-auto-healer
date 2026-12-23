@@ -6,6 +6,18 @@ import { resolveConfig, getMissingApiKey } from './config';
 import { AIProvider } from './ai-provider';
 import { DOMManager } from './dom-manager';
 
+/**
+ * True when the locator matches something on the page. If it does, the selector is fine and
+ * the failure has another cause (disabled, covered, hidden...) that healing would only mask.
+ */
+export async function elementExists(locator: PlaywrightLocator): Promise<boolean> {
+  try {
+    return (await locator.count()) > 0;
+  } catch {
+    return false; // e.g. invalid selector syntax
+  }
+}
+
 export class AutoHealer {
   private aiProvider: AIProvider;
   private domManager: DOMManager;
@@ -35,6 +47,14 @@ export class AutoHealer {
 
   async healSelector(page: PlaywrightPage, selector: string): Promise<HealingResult> {
     try {
+      if (await elementExists(page.locator(selector))) {
+        return {
+          success: false,
+          originalSelector: selector,
+          error: 'Element exists on the page, so the selector is not broken'
+        };
+      }
+
       const cached = this.healingCache.get(selector);
       if (cached) {
         console.log(`Using cached healing: ${selector} → ${cached.newSelector}`);
